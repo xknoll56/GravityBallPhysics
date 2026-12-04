@@ -432,6 +432,24 @@ struct GBMatrix {
         return mat;
     }
 
+    // Right-handed OpenGL view matrix: camera forward maps to view-space -Z.
+    static GBMatrix lookAtGL(
+        const GBVector3& eye,
+        const GBVector3& target,
+        const GBVector3& worldUp = { 0,0,1 }
+    ) {
+        GBVector3 forward = GBNormalize(target - eye);
+        GBVector3 right = GBNormalize(GBCross(forward, worldUp));
+        GBVector3 up = GBCross(right, forward);
+
+        GBMatrix mat;
+        mat.m[0][0] = right.x;    mat.m[0][1] = right.y;    mat.m[0][2] = right.z;    mat.m[0][3] = -GBDot(right, eye);
+        mat.m[1][0] = up.x;       mat.m[1][1] = up.y;       mat.m[1][2] = up.z;       mat.m[1][3] = -GBDot(up, eye);
+        mat.m[2][0] = -forward.x; mat.m[2][1] = -forward.y; mat.m[2][2] = -forward.z; mat.m[2][3] = GBDot(forward, eye);
+        mat.m[3][0] = 0;          mat.m[3][1] = 0;          mat.m[3][2] = 0;          mat.m[3][3] = 1;
+        return mat;
+    }
+
 
     GBMatrix transposed() const {
         GBMatrix r;
