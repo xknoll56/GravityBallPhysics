@@ -13,6 +13,7 @@ struct GBCell
 	GBVector3 gridOrigin;
 	int gridIndex;
 	bool isOccupied = false;
+	void* pData = nullptr;
 
 	GBCell(GBVector3 origin, int gridIndex)
 		: anchor{ 0, 0, 0 }, cellSize(1.0f), gridIndex(gridIndex)
@@ -907,16 +908,19 @@ struct GBGridMap
 	{
 		for (GBCollider* pCol : body.colliders)
 		{
-			for (GBCell* cell : pCol->occupiedCells)
-			{
-				// Remove all occurrences of the collider pointer in this cell
-				cell->colliders.erase(
-					std::remove(cell->colliders.begin(), cell->colliders.end(), pCol),
-					cell->colliders.end()
-				);
-			}
-			pCol->occupiedCells.clear();
+			removeCollider(*pCol);
 		}
+	}
+
+	void removeCollider(GBCollider& collider)
+	{
+		for (GBCell* cell : collider.occupiedCells)
+		{
+			cell->colliders.erase(
+				std::remove(cell->colliders.begin(), cell->colliders.end(), &collider),
+				cell->colliders.end());
+		}
+		collider.occupiedCells.clear();
 	}
 
 	void removeStaticGeometry(GBStaticGeometry& geometry)

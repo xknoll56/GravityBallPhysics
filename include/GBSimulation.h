@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <unordered_map>
+#include <unordered_set>
 #include <cassert>
 
 struct GBTerrain
@@ -25,6 +26,12 @@ struct GBTerrain
 	{
 
 	}
+};
+
+struct GBBoxColliderDefinition
+{
+	GBVector3 halfExtents;
+	GBTransform localTransform;
 };
 
 struct GBSpringJoint
@@ -657,10 +664,21 @@ struct GBSimulation
 	bool deleteCollider(GBCollider* pCollider)
 	{
 		if (!pCollider) return false;
-
-		// remove from flat collider list
+		const std::unordered_set<GBCollider*> removedColliders{ pCollider };
+		removeContactPairsForColliders(removedColliders);
+		gridMap.removeCollider(*pCollider);
+		GBBody* pBody = pCollider->pBody;
+		for (auto& rigidBody : rigidBodies) {
+			rigidBody->frameManifold.removeCollidersContact(pCollider);
+			if (rigidBody->frameManifold.numContacts == 0)
+				rigidBody->frameManifold.reset();
+		}
+		if (pBody) {
+			auto& bodyColliders = pBody->colliders;
+			bodyColliders.erase(std::remove(bodyColliders.begin(), bodyColliders.end(), pCollider),
+				bodyColliders.end());
+		}
 		colliders.erase(std::remove(colliders.begin(), colliders.end(), pCollider), colliders.end());
-
 
 		switch (pCollider->type)
 		{
@@ -670,6 +688,7 @@ struct GBSimulation
 				[&](const auto& up) { return up.get() == pCollider; });
 			if (it == boxColliders.end()) return false;
 			boxColliders.erase(it);
+			if (pBody) pBody->updateColliders();
 			return true;
 		}
 		case ColliderType::Sphere:
@@ -678,6 +697,16 @@ struct GBSimulation
 				[&](const auto& up) { return up.get() == pCollider; });
 			if (it == sphereColliders.end()) return false;
 			sphereColliders.erase(it);
+			if (pBody) pBody->updateColliders();
+			return true;
+		}
+		case ColliderType::Capsule:
+		{
+			auto it = std::find_if(capsuleColliders.begin(), capsuleColliders.end(),
+				[&](const auto& up) { return up.get() == pCollider; });
+			if (it == capsuleColliders.end()) return false;
+			capsuleColliders.erase(it);
+			if (pBody) pBody->updateColliders();
 			return true;
 		}
 		default:
@@ -726,16 +755,30 @@ struct GBSimulation
 	bool deleteBody(GBBody* pBody)
 	{
 		if (!pBody) return false;
+		const std::unordered_set<GBCollider*> bodyColliders(
+			pBody->colliders.begin(), pBody->colliders.end());
 
 		gridMap.removeBody(*pBody);
+		removeContactPairsForColliders(bodyColliders, pBody);
+		for (auto& rigidBody : rigidBodies)
+			if (rigidBody.get() != pBody)
+				rigidBody->frameManifold.removeBodiesContact(pBody);
+		pBody->frameManifold.reset();
 
 		enterListeners.erase(pBody->id);
 		stayListeners.erase(pBody->id);
 		exitListeners.erase(pBody->id);
 
-		auto collidersCopy = pBody->colliders;
-		for (GBCollider* c : collidersCopy)
-			deleteCollider(c);
+		colliders.erase(std::remove_if(colliders.begin(), colliders.end(),
+			[&](GBCollider* collider) { return bodyColliders.contains(collider); }), colliders.end());
+		const auto removeOwnedColliders = [&](auto& ownedColliders) {
+			ownedColliders.erase(std::remove_if(ownedColliders.begin(), ownedColliders.end(),
+				[&](const auto& collider) { return bodyColliders.contains(collider.get()); }),
+				ownedColliders.end());
+		};
+		removeOwnedColliders(boxColliders);
+		removeOwnedColliders(sphereColliders);
+		removeOwnedColliders(capsuleColliders);
 
 		auto it = std::find_if(rigidBodies.begin(), rigidBodies.end(),
 			[&](const auto& up) { return up.get() == pBody; });
@@ -928,7 +971,9 @@ struct GBSimulation
 		return body;
 	}
 
-	GBBoxCollider* attachBoxCollider(GBBody* pBody, GBVector3 halfExtents, GBTransform localTransform = GBTransform(), bool insertToGrid = true, bool doRecenterMass = true)
+	GBBoxCollider* attachBoxCollider(GBBody* pBody, GBVector3 halfExtents,
+		GBTransform localTransform = GBTransform(), bool insertToGrid = true,
+		bool doRecenterMass = true)
 	{
 		boxColliders.push_back(std::make_unique<GBBoxCollider>());
 		GBBoxCollider* col = boxColliders.back().get();
@@ -946,6 +991,32 @@ struct GBSimulation
 			recenterMass(pBody);
 		pBody->setInertia(pBody->aabb.halfExtents);
 		return col;
+	}
+
+	void attachBoxColliders(GBBody* pBody,
+		const std::vector<GBBoxColliderDefinition>& definitions,
+		bool insertToGrid = true, bool doRecenterMass = true)
+	{
+		boxColliders.reserve(boxColliders.size() + definitions.size());
+		colliders.reserve(colliders.size() + definitions.size());
+		pBody->colliders.reserve(pBody->colliders.size() + definitions.size());
+		for (const GBBoxColliderDefinition& definition : definitions) {
+			boxColliders.push_back(std::make_unique<GBBoxCollider>());
+			GBBoxCollider* collider = boxColliders.back().get();
+			collider->localTransform = definition.localTransform;
+			collider->halfExtents = definition.halfExtents;
+			collider->id = getId();
+			collider->pBody = pBody;
+			collider->pData = nullptr;
+			colliders.push_back(collider);
+			pBody->colliders.push_back(collider);
+		}
+		pBody->updateColliders();
+		if (insertToGrid)
+			gridMap.insertBody(*pBody);
+		if (doRecenterMass)
+			recenterMass(pBody);
+		pBody->setInertia(pBody->aabb.halfExtents);
 	}
 
 	GBCapsuleCollider* attachCapsuleCollider(GBBody* pBody, float radius, float height, GBTransform localTransform = GBTransform(), bool insertToGrid = true, bool doRecenterMass = true)
@@ -2112,6 +2183,53 @@ struct GBSimulation
 			return h1 ^ (h2 + 0x9e3779b97f4a7c15ULL + (h1 << 6) + (h1 >> 2));
 		}
 	};
+
+	void removeContactPairsForColliders(
+		const std::unordered_set<GBCollider*>& removedColliders,
+		const GBBody* bodyBeingDeleted = nullptr)
+	{
+		struct PendingExit {
+			uint32_t bodyId;
+			GBManifold manifold;
+			GBBody* otherBody;
+
+			PendingExit(uint32_t id, const GBManifold& source, GBBody* other)
+				: bodyId(id), otherBody(other)
+			{
+				manifold = source;
+			}
+		};
+		std::vector<PendingExit> pendingExits;
+		for (auto it = pairManifolds.begin(); it != pairManifolds.end();) {
+			GBCollider* colliderA = it->first.a;
+			GBCollider* colliderB = it->first.b;
+			if (!removedColliders.contains(colliderA) && !removedColliders.contains(colliderB)) {
+				++it;
+				continue;
+			}
+
+			GBBody* bodyA = colliderA->pBody;
+			GBBody* bodyB = colliderB->pBody;
+			if (bodyA)
+				bodyA->frameManifold.removeCollidersContact(colliderB);
+			if (bodyB)
+				bodyB->frameManifold.removeCollidersContact(colliderA);
+			if (bodyA && bodyA->frameManifold.numContacts == 0)
+				bodyA->frameManifold.reset();
+			if (bodyB && bodyB->frameManifold.numContacts == 0)
+				bodyB->frameManifold.reset();
+			if (bodyA && bodyB) {
+				if (bodyA != bodyBeingDeleted)
+					pendingExits.emplace_back(bodyA->id, it->second, bodyB);
+				if (bodyB != bodyBeingDeleted)
+					pendingExits.emplace_back(bodyB->id, it->second, bodyA);
+			}
+			it = pairManifolds.erase(it);
+		}
+
+		for (const PendingExit& exit : pendingExits)
+			dispatchExitListeners(exit.bodyId, exit.manifold, exit.otherBody);
+	}
 
 	bool containsPair(const std::unordered_map<BodyPair, GBManifold, BodyPairHash>& map, const GBBody* a, const GBBody* b)
 	{
