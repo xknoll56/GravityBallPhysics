@@ -1534,7 +1534,8 @@ struct GBManifoldGeneration
 			outManifold.separation = c.distance;
 			outManifold.normal = c.normal;
 
-			outManifold.alignNormalWithIncident();
+			// Need to Align WITH COLLIDERS not bodies due to multipbody centroid offset
+			outManifold.alignNormalWithIncident((GBCollider*)&sphere, (GBCollider*)&box));
 			outManifold.alignContactsWithNormal();
 			return true;
 		}
