@@ -8,10 +8,6 @@
 AGB_WorldManager::AGB_WorldManager()
 {
 	// Set this actor to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
-	if (isPossessed)
-	{
-		AutoPossessPlayer = EAutoReceiveInput::Player0;
-	}
 	PrimaryActorTick.bCanEverTick = true;
 	configureActorClasses();
 }
