@@ -530,23 +530,13 @@ void UGB_WorldSubsystem::debugDrawSimulationActors()
         if (!pBody)
             continue;
 
-        UGB_BodyComponent** pBodyComponent =
-            bodyComponentMap.Find(pBody);
-
-        if (!pBodyComponent || !IsValid(*pBodyComponent))
-            continue;
-
-        for (auto& colliderCompPair : (*pBodyComponent)->colliders)
+        for (GBCollider* pCol: pBody->colliders)
         {
-            UGB_ColliderComponent* colliderComponent = colliderCompPair.Value;
-            if (!IsValid(colliderComponent))
-                continue;
-
-            GBCollider* pCol = colliderComponent->pCollider;
-            FColor drawColor = colliderComponent->debugDrawColor;
+            FColor drawColor = FColor::Red;
 
             if (!pCol)
                 continue;
+
 
             switch (pCol->type)
             {

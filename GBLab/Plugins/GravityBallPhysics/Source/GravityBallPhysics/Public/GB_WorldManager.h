@@ -252,7 +252,7 @@ public:
 	bool updateSimulationActors = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	bool debugDrawActors = true;
+	bool debugDrawActors = false;
 
 	UFUNCTION(BlueprintCallable)
 	void gravityBallAddEnterListener(UGB_BodyComponent* pBodyComponent, FGBEnterCallback callback);
