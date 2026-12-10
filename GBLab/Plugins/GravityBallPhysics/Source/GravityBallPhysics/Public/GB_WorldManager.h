@@ -245,6 +245,10 @@ public:
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
 
+
+	UPROPERTY(BlueprintReadOnly)
+	bool isPossessed = false;
+
 	UPROPERTY(BlueprintReadOnly, Transient, Category = "GravityBall")
 	TObjectPtr<UGB_WorldSubsystem> worldSubsystem = nullptr;
 
