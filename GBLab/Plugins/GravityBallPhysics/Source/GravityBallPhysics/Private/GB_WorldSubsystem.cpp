@@ -523,6 +523,10 @@ void UGB_WorldSubsystem::gravityBallDebugDrawCapsule(const GBCapsuleCollider& ca
 
 void UGB_WorldSubsystem::debugDrawSimulationActors()
 {
+    UWorld* world = GetWorld();
+    if (!IsValid(world) || !world->IsGameWorld())
+        return;
+
     for (auto& bodyIt : simulation.rigidBodies)
     {
         GBBody* pBody = bodyIt.get();
