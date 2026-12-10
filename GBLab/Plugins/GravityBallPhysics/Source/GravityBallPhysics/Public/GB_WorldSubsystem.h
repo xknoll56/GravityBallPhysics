@@ -76,7 +76,7 @@ public:
     }
 
     AGB_WorldManager* manager = nullptr;
-
+    bool autoSpawnManager = false;
 
     void updateSimulation(float dt);
     void updateSimulationActors();

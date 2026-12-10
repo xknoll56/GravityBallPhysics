@@ -92,7 +92,7 @@ void UGB_WorldSubsystem::OnWorldBeginPlay(UWorld& inWorld)
         }
     }
 
-    if (!IsValid(manager))
+    if (!IsValid(manager) && autoSpawnManager)
     {
         UE_LOG(LogTemp, Warning, TEXT("No manager found; spawning native manager."));
         manager = inWorld.SpawnActor<AGB_WorldManager>();
