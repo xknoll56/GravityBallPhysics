@@ -835,6 +835,7 @@ struct GBGridMap
 	}
 
 
+
 	void insertBody(GBBody& body)
 	{
 		for (GBCollider* pCol : body.colliders)
@@ -842,19 +843,38 @@ struct GBGridMap
 			std::vector<GBVector3> indices = sampleGrid3DIndices(pCol->aabb);
 			for (GBVector3 index3D : indices)
 			{
-				int singleIndex = gridIndex(index3D.x, index3D.y, index3D.z);
-				if (singleIndex >= 0)
+
+				GBGrid* pGrid = getOrCreateGridAt3DIndex(index3D);
+				if (pGrid)
 				{
-					if (grids.find(singleIndex) == grids.end())
-					{
-						grids[singleIndex] = GBGrid(gridOriginFromIndices(index3D.x, index3D.y, index3D.z), cellSize, cellsX, cellsY, cellsZ, singleIndex);
-					}
-					grids[singleIndex].insertCollider(*pCol);
-					if (std::find(occupiedGridIndices.begin(), occupiedGridIndices.end(), singleIndex) == occupiedGridIndices.end())
-						occupiedGridIndices.push_back(singleIndex);
+					pGrid->insertCollider(*pCol);
 				}
 			}
 		}
+	}
+
+	GBGrid* getOrCreateGridAt3DIndex(GBVector3 index3D)
+	{
+		int singleIndex = gridIndex(index3D.x, index3D.y, index3D.z);
+		if (singleIndex >= 0)
+		{
+			auto gridIterator = grids.find(singleIndex);
+			if (gridIterator == grids.end())
+				grids[singleIndex] = GBGrid(gridOriginFromIndices(index3D.x, index3D.y, index3D.z), cellSize, cellsX, cellsY, cellsZ, singleIndex);
+
+			if (std::find(occupiedGridIndices.begin(), occupiedGridIndices.end(), singleIndex) == occupiedGridIndices.end())
+				occupiedGridIndices.push_back(singleIndex);
+
+			//grids[singlIndex] should be populated 
+			return &grids[singleIndex];
+		}
+
+		return nullptr;
+	}
+
+	GBGrid* insertOrGetGridAtPosition(GBVector3 position)
+	{
+		return getOrCreateGridAt3DIndex(pointToIndices(position));
 	}
 
 	void insertStaticGeometry(GBStaticGeometry& geometry)
