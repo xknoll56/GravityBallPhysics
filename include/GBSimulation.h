@@ -2726,10 +2726,7 @@ struct GBSimulation
 				{
 					body->transform.position = body->prevPosition;
 					body->transform.rotation = body->prevRotation;
-					body->updateColliders();
-					body->velocity = GBVector3::zero();
-					body->angularVelocity = GBVector3::zero();
-					body->clearForces();
+					body->isDirty = true;
 				}
 			}
 
@@ -2749,6 +2746,9 @@ struct GBSimulation
 				if (body->frameManifold.numContacts < 1)
 					body->wakeIsland();
 			}
+
+			if (body->firstWake)
+				body->firstWake = false;
 		}
 	}
 
