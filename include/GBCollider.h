@@ -1061,6 +1061,9 @@ struct GBBody
 
 	void updateTransform(float dt)
 	{
+		if (isStatic)
+			return;
+
 		GBVector3 nextPosition = transform.position + velocity * dt;
 		prevPosition = transform.position;
 		transform.position = nextPosition;
