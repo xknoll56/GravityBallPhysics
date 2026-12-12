@@ -2314,6 +2314,13 @@ struct GBSimulation
 			body->prevFrameVelocity = body->velocity;
 			body->prevFrameAngularVelocity = body->angularVelocity;
 			body->ignoreKinematicVelocityClamp = false;
+
+
+			if (body->isStatic)
+			{
+				body->prevPosition = body->transform.position;
+				body->prevRotation = body->transform.rotation;
+			}
 		}
 
 		frameStaticManifolds.clear();
@@ -2711,6 +2718,20 @@ struct GBSimulation
 		for (auto& rb : rigidBodies)
 		{
 			GBBody* body = rb.get();
+
+			// Drift prevention for static bodies
+			if (body->isStatic && !body->firstWake)
+			{
+				if ((body->transform.position != body->prevPosition) || (body->transform.rotation != body->prevRotation))
+				{
+					body->transform.position = body->prevPosition;
+					body->transform.rotation = body->prevRotation;
+					body->updateColliders();
+					body->velocity = GBVector3::zero();
+					body->angularVelocity = GBVector3::zero();
+					body->clearForces();
+				}
+			}
 
 			if (body->isKinematic && !body->ignoreKinematicVelocityClamp)
 			{

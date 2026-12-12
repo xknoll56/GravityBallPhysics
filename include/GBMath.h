@@ -943,4 +943,15 @@ struct GBQuaternion {
         result.normalize();
         return result;
     }
+
+    bool operator==(const GBQuaternion& q) const {
+        return w == q.w &&
+            x == q.x &&
+            y == q.y &&
+            z == q.z;
+    }
+
+    bool operator!=(const GBQuaternion& q) const {
+        return !(*this == q);
+    }
 };
