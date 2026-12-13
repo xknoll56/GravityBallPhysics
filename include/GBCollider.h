@@ -59,6 +59,7 @@ struct GBCollider
 	bool isContacted = false;
 };
 
+struct GBTriangle;
 struct GBHit {
 
 	GBVector3 position;
@@ -66,12 +67,15 @@ struct GBHit {
 	float distance;
 	GBCollider* pReference = nullptr;
 	GBCollider* pIncident = nullptr;
+	GBTriangle* pTriangle = nullptr;
 	GBHit()
 		: position(0, 0, 0), normal(0, 0, 0), distance(0), pReference(nullptr), pIncident(nullptr)
 	{
 	}
-	GBHit(const GBVector3& position, const GBVector3& normal, float penetrationDepth, GBCollider* pReference = nullptr, GBCollider* pIncident = nullptr)
-		: position(position), normal(normal), distance(penetrationDepth), pReference(pReference), pIncident(pIncident)
+	GBHit(const GBVector3& position, const GBVector3& normal, float penetrationDepth, 
+		GBCollider* pReference = nullptr, GBCollider* pIncident = nullptr, GBTriangle* pTriangle = nullptr)
+		: position(position), normal(normal), distance(penetrationDepth), 
+		pReference(pReference), pIncident(pIncident), pTriangle(pTriangle)
 	{
 	}
 
@@ -386,6 +390,22 @@ struct GBManifold
 		return contactRemoved;
 	}
 
+	bool removeTriangleContact(const GBTriangle* pTri)
+	{
+		bool contactRemoved = false;
+		for (int i = 0; i < numContacts; i++)
+		{
+			if (contacts[i].pTriangle == pTri)
+			{
+				removeContact(i);
+				i--;
+				contactRemoved = true;
+			}
+		}
+
+		return contactRemoved;
+	}
+
 	void applyTransformation(const GBTransform& transform)
 	{
 		for (int i = 0; i < numContacts; i++)
@@ -623,12 +643,13 @@ struct GBManifold
 	}
 
 
-	void setContactColliders(GBCollider* _pIncident, GBCollider* _pReference)
+	void setContactColliders(GBCollider* _pIncident, GBCollider* _pReference, GBTriangle* _pTriangle = nullptr)
 	{
 		for (int i = 0; i < numContacts; i++)
 		{
 			contacts[i].pIncident = _pIncident;
 			contacts[i].pReference = _pReference;
+			contacts[i].pTriangle = _pTriangle;
 		}
 	}
 };

@@ -381,6 +381,10 @@ struct GBSimulation
 	std::unordered_map<uint32_t, std::vector<std::function<void(const GBManifold& manifold, GBBody* pOther)>>> enterListeners;
 	std::unordered_map<uint32_t, std::vector<std::function<void(const GBManifold& manifold, GBBody* pOther)>>> stayListeners;
 	std::unordered_map<uint32_t, std::vector<std::function<void(const GBManifold& manifold, GBBody* pOther)>>> exitListeners;
+	std::unordered_map<uint32_t, std::vector<std::function<void(const GBManifold& manifold, GBTriangle* pOther)>>> enterTriangleListeners;
+	std::unordered_map<uint32_t, std::vector<std::function<void(const GBManifold& manifold, GBTriangle* pOther)>>> stayTriangleListeners;
+	std::unordered_map<uint32_t, std::vector<std::function<void(const GBManifold& manifold, GBTriangle* pOther)>>> exitTriangleListeners;
+
 	bool manualClear = false;
 
 	//: gridMap(GBGridMap(GBVector3(-50,-50, -25), 1.0f, 100, 100, 50, 1, 1, 1))
@@ -417,6 +421,16 @@ struct GBSimulation
 			fn(manifold, pOther);
 	}
 
+
+	void dispatchEnterTriangleListeners(uint32_t id, const GBManifold& manifold, GBTriangle* pTri)
+	{
+		auto it = enterTriangleListeners.find(id);
+		if (it == enterTriangleListeners.end()) return;
+
+		for (auto& fn : it->second)
+			fn(manifold, pTri);
+	}
+
 	void dispatchStayListeners(uint32_t id, const GBManifold& manifold, GBBody* pOther)
 	{
 		auto it = stayListeners.find(id);
@@ -426,6 +440,15 @@ struct GBSimulation
 			fn(manifold, pOther);
 	}
 
+	void dispatchStayTriangleListeners(uint32_t id, const GBManifold& manifold, GBTriangle* pTri)
+	{
+		auto it = stayTriangleListeners.find(id);
+		if (it == stayTriangleListeners.end()) return;
+
+		for (auto& fn : it->second)
+			fn(manifold, pTri);
+	}
+
 	void dispatchExitListeners(uint32_t id, const GBManifold& manifold, GBBody* pOther)
 	{
 		auto it = exitListeners.find(id);
@@ -433,6 +456,15 @@ struct GBSimulation
 
 		for (auto& fn : it->second)
 			fn(manifold, pOther);
+	}
+
+	void dispatchExitTriangleListeners(uint32_t id, const GBManifold& manifold, GBTriangle* pTri)
+	{
+		auto it = exitTriangleListeners.find(id);
+		if (it == exitTriangleListeners.end()) return;
+
+		for (auto& fn : it->second)
+			fn(manifold, pTri);
 	}
 
 	void addEnterListener(uint32_t id, std::function<void(const GBManifold&, GBBody*)> fn)
@@ -463,6 +495,21 @@ struct GBSimulation
 	void addExitListener(GBBody* pBody, std::function<void(const GBManifold&, GBBody*)> fn)
 	{
 		exitListeners[pBody->id].push_back(std::move(fn));
+	}
+
+	void addTriangleEnterListener(GBBody* pBody, std::function<void(const GBManifold&, GBTriangle*)> fn)
+	{
+		enterTriangleListeners[pBody->id].push_back(std::move(fn));
+	}
+
+	void addTriangleStayListener(GBBody* pBody, std::function<void(const GBManifold&, GBTriangle*)> fn)
+	{
+		stayTriangleListeners[pBody->id].push_back(std::move(fn));
+	}
+
+	void addTriangleExitListener(GBBody* pBody, std::function<void(const GBManifold&, GBTriangle*)> fn)
+	{
+		exitTriangleListeners[pBody->id].push_back(std::move(fn));
 	}
 
 	using GBContactListener = void(*)(const GBManifold&, GBBody*);
@@ -2086,6 +2133,7 @@ struct GBSimulation
 					{
 						if (manifold.numContacts > 0)
 						{
+							curTrianglePairManifolds[ColliderTrianglePair(static_cast<GBCollider*>(pBox), pTriangle)] = manifold;
 							solveDynamicPenetration(manifold);
 							solveStaticManifold(manifold, deltaTime);
 							pBox->pBody->frameManifold.combineSupports(manifold, true, slop);
@@ -2095,6 +2143,7 @@ struct GBSimulation
 					{
 						if (manifold.numContacts > 0)
 						{
+							curTrianglePairManifolds[ColliderTrianglePair(static_cast<GBCollider*>(pCapsule), pTriangle)] = manifold;
 							solveDynamicPenetration(manifold);
 							solveStaticManifold(manifold, deltaTime);
 							pCapsule->pBody->frameManifold.combineSupports(manifold, true, slop);
@@ -2104,6 +2153,7 @@ struct GBSimulation
 					{
 						if (manifold.numContacts > 0)
 						{
+							curTrianglePairManifolds[ColliderTrianglePair(static_cast<GBCollider*>(pSphere), pTriangle)] = manifold;
 							solveDynamicPenetration(manifold);
 							solveStaticManifold(manifold,  deltaTime);
 							pSphere->pBody->frameManifold.combineSupports(manifold, true, slop);
@@ -2139,6 +2189,22 @@ struct GBSimulation
 		bool operator==(const ColliderPair& other) const
 		{
 			return a == other.a && b == other.b;
+		}
+	};
+
+	struct ColliderTrianglePair
+	{
+		GBCollider* col;
+		GBTriangle* tri;
+
+		ColliderTrianglePair(GBCollider* col, GBTriangle* tri) : col(col), tri(tri)
+		{
+			
+		}
+
+		bool operator==(const ColliderTrianglePair& other) const
+		{
+			return col == other.col && tri == other.tri;
 		}
 	};
 
@@ -2180,6 +2246,17 @@ struct GBSimulation
 			size_t h2 = std::hash<GBCollider*>{}(p.b);
 
 			// boost-style hash combine
+			return h1 ^ (h2 + 0x9e3779b97f4a7c15ULL + (h1 << 6) + (h1 >> 2));
+		}
+	};
+
+	struct ColliderTrianglePairHash
+	{
+		size_t operator()(const ColliderTrianglePair& p) const noexcept
+		{
+			size_t h1 = std::hash<GBCollider*>{}(p.col);
+			size_t h2 = std::hash<GBTriangle*>{}(p.tri);
+
 			return h1 ^ (h2 + 0x9e3779b97f4a7c15ULL + (h1 << 6) + (h1 >> 2));
 		}
 	};
@@ -2282,6 +2359,9 @@ struct GBSimulation
 	float ellapsedTime = 0.0f;
 	int integerTime = 0;
 	std::unordered_map<ColliderPair, GBManifold, ColliderPairHash> pairManifolds;
+	std::unordered_map<ColliderTrianglePair, GBManifold, ColliderTrianglePairHash> trianglePairManifolds;
+	std::unordered_map<ColliderPair, GBManifold, ColliderPairHash> curPairManifolds;
+	std::unordered_map<ColliderTrianglePair, GBManifold, ColliderTrianglePairHash> curTrianglePairManifolds;
 	std::unordered_map<BodyPair, GBSpringJoint*, BodyPairHash> pairSprings;
 	std::unordered_map<BodyPair, GBBallJoint*, BodyPairHash> pairBalls;
 	std::vector<GBManifold> manifoldStack;
@@ -2324,7 +2404,8 @@ struct GBSimulation
 		}
 
 		frameStaticManifolds.clear();
-		std::unordered_map<ColliderPair, GBManifold, ColliderPairHash> curPairManifolds;
+		curPairManifolds.clear();
+		curTrianglePairManifolds.clear();
 
 		for (int iter = 0; iter < solverIterations; iter++)
 		{
@@ -2713,6 +2794,34 @@ struct GBSimulation
 
 		pairManifolds = curPairManifolds;
 		curPairManifolds.clear();
+
+		for (auto& [pair, manifold] : curTrianglePairManifolds)
+		{
+			auto it = trianglePairManifolds.find(pair);
+
+			if (it == trianglePairManifolds.end())
+			{
+				dispatchEnterTriangleListeners(pair.col->pBody->id, manifold, pair.tri);
+			}
+			else
+			{
+				dispatchStayTriangleListeners(pair.col->pBody->id, manifold, pair.tri);
+			}
+		}
+
+		for (auto& [pair, manifold] : trianglePairManifolds)
+		{
+			if (curTrianglePairManifolds.find(pair) == curTrianglePairManifolds.end())
+			{
+				dispatchExitTriangleListeners(pair.col->pBody->id, manifold, pair.tri);
+
+				pair.col->pBody->frameManifold.removeTriangleContact(pair.tri);
+
+			}
+		}
+
+		trianglePairManifolds = curTrianglePairManifolds;
+		curTrianglePairManifolds.clear();
 
 
 		for (auto& rb : rigidBodies)
