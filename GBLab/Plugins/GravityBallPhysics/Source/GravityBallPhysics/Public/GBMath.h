@@ -21,7 +21,7 @@ struct GBVector3 {
     GBVector3& operator+=(const GBVector3& rhs) { x += rhs.x; y += rhs.y; z += rhs.z; return *this; }
     GBVector3& operator-=(const GBVector3& rhs) { x -= rhs.x; y -= rhs.y; z -= rhs.z; return *this; }
     GBVector3& operator*=(float s) { x *= s; y *= s; z *= s; return *this; }
-    GBVector3& operator/=(float s) { x /= s; y /= s; z /= s; return *this; }
+    GBVector3& operator/=(float s) {    x /= s; y /= s; z /= s; return *this; }
     GBVector3 operator-() const { return { -x, -y, -z }; }
     GBVector3 operator*(const GBVector3& rhs) const { return { x * rhs.x, y * rhs.y, z * rhs.z }; }
     GBVector3& operator*=(const GBVector3& rhs) { x *= rhs.x; y *= rhs.y; z *= rhs.z; return *this; }
@@ -44,9 +44,18 @@ struct GBVector3 {
             std::fabs(z - rhs.z) <= epsilon;
     }
 
-    bool operator==(const GBVector3 other)
+    bool operator==(const GBVector3& rhs) const
     {
-        return x == other.x && y == other.y && z == other.z;
+        return x == rhs.x &&
+            y == rhs.y &&
+            z == rhs.z;
+    }
+
+    bool operator!=(const GBVector3& rhs) const
+    {
+        return x != rhs.x ||
+            y != rhs.y ||
+            z != rhs.z;
     }
 
     GBVector3& operator=(const GBVector3& rhs) {
@@ -942,5 +951,16 @@ struct GBQuaternion {
 
         result.normalize();
         return result;
+    }
+
+    bool operator==(const GBQuaternion& q) const {
+        return w == q.w &&
+            x == q.x &&
+            y == q.y &&
+            z == q.z;
+    }
+
+    bool operator!=(const GBQuaternion& q) const {
+        return !(*this == q);
     }
 };

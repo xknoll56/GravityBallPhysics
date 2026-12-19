@@ -980,7 +980,7 @@ struct GBManifoldGeneration
 		outManifold.pruneWithNormal(1e-4);
 		outManifold.correctPenetrations();
 
-		outManifold.setContactColliders((GBCollider*)&capsule, nullptr);
+		outManifold.setContactColliders((GBCollider*)&capsule, nullptr, (GBTriangle*)&triangle);
 
 		if (outManifold.numContacts > 0)
 			outManifold.separation = GBAbs(outManifold.contacts[0].distance);
@@ -1555,7 +1555,7 @@ struct GBManifoldGeneration
 			outManifold.pReference = nullptr;
 			outManifold.separation = c.distance;
 			outManifold.normal = c.normal;
-			outManifold.setContactColliders((GBCollider*)&sphere, nullptr);
+			outManifold.setContactColliders((GBCollider*)&sphere, nullptr, (GBTriangle*)&triangle);
 			return true;
 		}
 		return false;
@@ -2608,7 +2608,8 @@ struct GBManifoldGeneration
 			outManifold.separation = GBMin(outManifold.contacts[0].distance, outManifold.separation);
 		}
 
-		outManifold.setContactColliders((GBCollider*)&box, nullptr);
+		outManifold.setContactColliders((GBCollider*)&box, nullptr, (GBTriangle*)&triangle);
+		
 
 		return outManifold.numContacts > 0;
 	}
@@ -2795,6 +2796,7 @@ struct GBManifoldGeneration
 		float minDist = FLT_MAX;
 		GBContact closestContact;
 		GBContact temp;
+		GBTriangle* pTri;
 		for (GBStaticGeometry* shape: shapes)
 		{
 			if (shape->isOnLayer(mask))
@@ -2803,8 +2805,10 @@ struct GBManifoldGeneration
 				{
 				case::GBStaticGeometryType::TRIANGLE:
 				{
-					if (GBRaycastTriangle(*(GBTriangle*)shape, rayOrigin, rayDir, temp))
+					pTri = (GBTriangle*)shape;
+					if (GBRaycastTriangle(*pTri, rayOrigin, rayDir, temp))
 					{
+						temp.pTriangle = pTri;
 						if (temp.distance < minDist)
 						{
 							closestContact = temp;
