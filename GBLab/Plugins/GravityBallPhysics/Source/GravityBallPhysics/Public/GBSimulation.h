@@ -8,6 +8,7 @@
 #include <functional>
 #include <unordered_map>
 #include <unordered_set>
+#include <algorithm>
 #include <cassert>
 
 struct GBTerrain
@@ -802,14 +803,19 @@ struct GBSimulation
 	bool deleteBody(GBBody* pBody)
 	{
 		if (!pBody) return false;
+
 		const std::unordered_set<GBCollider*> bodyColliders(
 			pBody->colliders.begin(), pBody->colliders.end());
 
 		gridMap.removeBody(*pBody);
 		removeContactPairsForColliders(bodyColliders, pBody);
+
 		for (auto& rigidBody : rigidBodies)
+		{
 			if (rigidBody.get() != pBody)
 				rigidBody->frameManifold.removeBodiesContact(pBody);
+		}
+
 		pBody->frameManifold.reset();
 
 		enterListeners.erase(pBody->id);
@@ -817,20 +823,32 @@ struct GBSimulation
 		exitListeners.erase(pBody->id);
 
 		colliders.erase(std::remove_if(colliders.begin(), colliders.end(),
-			[&](GBCollider* collider) { return bodyColliders.contains(collider); }), colliders.end());
-		const auto removeOwnedColliders = [&](auto& ownedColliders) {
-			ownedColliders.erase(std::remove_if(ownedColliders.begin(), ownedColliders.end(),
-				[&](const auto& collider) { return bodyColliders.contains(collider.get()); }),
-				ownedColliders.end());
-		};
+			[&](GBCollider* collider)
+			{
+				return bodyColliders.find(collider) != bodyColliders.end();
+			}), colliders.end());
+
+		const auto removeOwnedColliders = [&](auto& ownedColliders)
+			{
+				ownedColliders.erase(std::remove_if(ownedColliders.begin(), ownedColliders.end(),
+					[&](const auto& collider)
+					{
+						return bodyColliders.find(collider.get()) != bodyColliders.end();
+					}), ownedColliders.end());
+			};
+
 		removeOwnedColliders(boxColliders);
 		removeOwnedColliders(sphereColliders);
 		removeOwnedColliders(capsuleColliders);
 
 		auto it = std::find_if(rigidBodies.begin(), rigidBodies.end(),
-			[&](const auto& up) { return up.get() == pBody; });
+			[&](const auto& up)
+			{
+				return up.get() == pBody;
+			});
 
 		if (it == rigidBodies.end()) return false;
+
 		rigidBodies.erase(it);
 
 		pBody = nullptr;
@@ -2280,7 +2298,9 @@ struct GBSimulation
 		for (auto it = pairManifolds.begin(); it != pairManifolds.end();) {
 			GBCollider* colliderA = it->first.a;
 			GBCollider* colliderB = it->first.b;
-			if (!removedColliders.contains(colliderA) && !removedColliders.contains(colliderB)) {
+			if (removedColliders.find(colliderA) == removedColliders.end() &&
+				removedColliders.find(colliderB) == removedColliders.end())
+			{
 				++it;
 				continue;
 			}
