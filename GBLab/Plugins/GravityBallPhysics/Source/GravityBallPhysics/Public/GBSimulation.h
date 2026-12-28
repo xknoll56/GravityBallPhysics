@@ -77,6 +77,36 @@ struct GBBallJoint
 	GBVector3 accumulatedImpulse; // optional warm starting
 };
 
+struct GBHingeJoint
+{
+	GBBody* A;
+	GBBody* B;
+
+	GBVector3 localAnchorA;
+	GBVector3 localAnchorB;
+
+	GBVector3 localAxisA;
+	GBVector3 localAxisB;
+
+	GBHingeJoint(
+		GBBody* A,
+		GBBody* B,
+		GBVector3 worldLocalA,
+		GBVector3 worldLocalB,
+		GBVector3 worldAxis)
+		: A(A), B(B)
+	{
+		localAnchorA = A->transform.inverse().transformPoint(worldLocalA);
+		localAnchorB = B->transform.inverse().transformPoint(worldLocalB);
+
+		localAxisA = A->transform.worldToLocalDir(worldAxis);
+		localAxisB = B->transform.worldToLocalDir(worldAxis);
+	}
+
+	GBVector3 accumulatedImpulse; // optional warm starting
+};
+
+
 struct GBPath
 {
 	std::vector<GBVector3> points;
@@ -373,6 +403,7 @@ struct GBSimulation
 	std::vector<std::unique_ptr<GBCapsuleCollider>> capsuleColliders;
 	std::vector<std::unique_ptr<GBSpringJoint>> springJoints;
 	std::vector<std::unique_ptr<GBBallJoint>> ballJoints;
+	std::vector<std::unique_ptr<GBHingeJoint>> hingeJoints;
 	std::vector<std::unique_ptr<GBBody>> rigidBodies;
 	std::vector<std::unique_ptr<GBCloth>> cloths;
 	std::vector< std::unique_ptr<GBTriangle>> triangles;
@@ -939,6 +970,27 @@ struct GBSimulation
 		BodyPair pair(a, b);
 		pairBalls[pair] = pBall;
 		return pBall;
+	}
+
+	GBHingeJoint* createHingeJoint(
+		GBBody* a,
+		GBBody* b,
+		GBVector3 worldAnchorA,
+		GBVector3 worldAnchorB,
+		GBVector3 worldAxis)
+	{
+		hingeJoints.push_back(
+			std::make_unique<GBHingeJoint>(
+				a, b, worldAnchorA, worldAnchorB, worldAxis
+			)
+		);
+
+		GBHingeJoint* pHinge = hingeJoints.back().get();
+
+		BodyPair pair(a, b);
+		pairHinges[pair] = pHinge;
+
+		return pHinge;
 	}
 
 	GBBallJoint* attachCapsuleBallJoint(GBBody* body, GBCapsuleCollider* pCap)
@@ -1783,6 +1835,175 @@ struct GBSimulation
 	}
 
 
+	void solveHingeJoint(GBHingeJoint& j, float dt)
+	{
+		GBBody& A = *j.A;
+		GBBody& B = *j.B;
+
+		if (!A.isMovable() && !B.isMovable())
+			return;
+
+		if (dt <= 0.0f)
+			return;
+
+		GBVector3 rA =
+			A.transform.localToWorldPoint(j.localAnchorA) - A.transform.position;
+
+		GBVector3 rB =
+			B.transform.localToWorldPoint(j.localAnchorB) - B.transform.position;
+
+		GBVector3 vA = A.velocity + GBCross(A.angularVelocity, rA);
+		GBVector3 vB = B.velocity + GBCross(B.angularVelocity, rB);
+
+		GBVector3 Cdot = vA - vB;
+
+		// Position error
+		GBVector3 error =
+			(A.transform.position + rA) -
+			(B.transform.position + rB);
+
+		float fullDt = (float)solverIterations * dt;
+
+		float beta = 0.2f - GBLerp(0.0f, 0.06f, 1.0f / (fullDt * 60.0f));
+		beta = GBClamp(beta, 0.01f, 0.3f);
+
+		GBVector3 bias = (error * beta) / dt;
+
+		// ------------------------------------------------
+		// LINEAR CONSTRAINTS
+		// ------------------------------------------------
+
+		const GBVector3 axes[3] =
+		{
+			GBVector3(1, 0, 0),
+			GBVector3(0, 1, 0),
+			GBVector3(0, 0, 1)
+		};
+
+		GBVector3 impulse(0, 0, 0);
+
+		float wA = A.isMovable() ? A.invMass : 0.0f;
+		float wB = B.isMovable() ? B.invMass : 0.0f;
+
+		for (int i = 0; i < 3; i++)
+		{
+			GBVector3 n = axes[i];
+
+			float Cdot_i = GBDot(Cdot, n);
+			float bias_i = GBDot(bias, n);
+
+			GBVector3 rnA = GBCross(rA, n);
+			GBVector3 rnB = GBCross(rB, n);
+
+			float k =
+				wA + wB +
+				GBDot(rnA, A.invInertia * rnA) +
+				GBDot(rnB, B.invInertia * rnB);
+
+			if (k <= 0.0f)
+				continue;
+
+			float lambda = -(Cdot_i + bias_i) / k;
+
+			lambda = GBClamp(lambda, -50.0f, 50.0f);
+
+			impulse += n * lambda;
+		}
+
+		// Apply linear impulse
+		if (A.isMovable())
+			A.velocity += impulse * A.invMass;
+
+		if (B.isMovable())
+			B.velocity -= impulse * B.invMass;
+
+		// Apply angular impulse from anchor constraint
+		if (A.isMovable())
+			A.angularVelocity += A.invInertia * GBCross(rA, impulse);
+
+		if (B.isMovable())
+			B.angularVelocity -= B.invInertia * GBCross(rB, impulse);
+
+
+		// ------------------------------------------------
+		// ANGULAR CONSTRAINTS (HINGE ALIGNMENT)
+		// ------------------------------------------------
+
+		GBVector3 axisA =
+			A.transform.localToWorldDir(j.localAxisA);
+
+		GBVector3 axisB =
+			B.transform.localToWorldDir(j.localAxisB);
+
+		// Average hinge direction
+		GBVector3 axisSum = axisA + axisB;
+
+		if (axisSum.lengthSquared() < 0.000001f)
+			return;
+
+		GBVector3 hingeAxis = axisSum.normalized();
+
+		// Angular alignment error
+		GBVector3 angularError = GBCross(axisB, axisA);
+
+		// Build two perpendicular constraint axes
+		GBVector3 reference = fabs(hingeAxis.x) < 0.9f
+			? GBVector3(1, 0, 0)
+			: GBVector3(0, 1, 0);
+
+		GBVector3 tangent1 =
+			GBCross(hingeAxis, reference).normalized();
+
+		GBVector3 tangent2 =
+			GBCross(hingeAxis, tangent1).normalized();
+
+		const GBVector3 angularAxes[2] =
+		{
+			tangent1,
+			tangent2
+		};
+
+		for (int i = 0; i < 2; i++)
+		{
+			GBVector3 n = angularAxes[i];
+
+			// Relative angular velocity
+			GBVector3 relativeAngularVelocity =
+				A.angularVelocity - B.angularVelocity;
+
+			float CdotAngular =
+				GBDot(relativeAngularVelocity, n);
+
+			// Correct angular alignment error
+			float biasAngular =
+				GBDot(angularError, n) * beta / dt;
+
+			// Effective angular mass
+			float k =
+				GBDot(n, A.invInertia * n) +
+				GBDot(n, B.invInertia * n);
+
+			if (k <= 0.0f)
+				continue;
+
+			float lambda =
+				-(CdotAngular + biasAngular) / k;
+
+			lambda = GBClamp(lambda, -50.0f, 50.0f);
+
+			GBVector3 angularImpulse = n * lambda;
+
+			// Apply angular impulse
+			if (A.isMovable())
+				A.angularVelocity += A.invInertia * angularImpulse;
+
+			if (B.isMovable())
+				B.angularVelocity -= B.invInertia * angularImpulse;
+		}
+	}
+
+
+
 	bool overlapTest(GBCollider* colA, GBCollider* colB, GBSATCollisionData& outData, GBManifold& outManifold)
 	{
 		GBContact c;
@@ -2384,6 +2605,7 @@ struct GBSimulation
 	std::unordered_map<ColliderTrianglePair, GBManifold, ColliderTrianglePairHash> curTrianglePairManifolds;
 	std::unordered_map<BodyPair, GBSpringJoint*, BodyPairHash> pairSprings;
 	std::unordered_map<BodyPair, GBBallJoint*, BodyPairHash> pairBalls;
+	std::unordered_map<BodyPair, GBHingeJoint*, BodyPairHash> pairHinges;
 	std::vector<GBManifold> manifoldStack;
 
 
@@ -2681,6 +2903,21 @@ struct GBSimulation
 
 				GBBallJoint* pBall = ballIt.get();
 				solveBallJoint(*pBall, interDeltaTime);
+			}
+
+			//*****************************************************************************************************
+			//*****************************************************************************************************
+			//*****************************************************************************************************
+			//*****************************************************************************************************
+			// HINGE JOINT SOLVER
+			//*****************************************************************************************************
+			//*****************************************************************************************************
+			//*****************************************************************************************************
+			//*****************************************************************************************************
+			for (auto& hingeIt : hingeJoints)
+			{
+				GBHingeJoint* pHinge = hingeIt.get();
+				solveHingeJoint(*pHinge, interDeltaTime);
 			}
 
 
