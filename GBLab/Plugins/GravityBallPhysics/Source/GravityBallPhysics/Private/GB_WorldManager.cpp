@@ -224,6 +224,19 @@ void AGB_WorldManager::gravityBallSetBodyTransform(UGB_BodyComponent* pBodyCompo
 		pBodyComponent->pBody->transform = GBTransform(newPosition, newRot);
 	}
 }
+
+TArray<AActor*> AGB_WorldManager::gravityBallGetColliderActors(UGB_BodyComponent* pBodyComponent)
+{
+	TArray<AActor*> colliderActors;
+	if (pBodyComponent)
+	{
+		for (auto colliderIt : pBodyComponent->colliders)
+		{
+			colliderActors.Add(colliderIt.Value->GetOwner());
+		}
+	}
+	return colliderActors;
+}
 void AGB_WorldManager::gravityBallSetBodyVelocity(UGB_BodyComponent* pBodyComponent, FGBVector3 velocity)
 {
 	if (pBodyComponent)

@@ -265,6 +265,8 @@ public:
 	UFUNCTION(BlueprintCallable)
 	void gravityBallSetBodyPosition(UGB_BodyComponent* pBodyComponent, FVector position);
 	UFUNCTION(BlueprintCallable)
+	TArray<AActor*> gravityBallGetColliderActors(UGB_BodyComponent* pBodyComponent);
+	UFUNCTION(BlueprintCallable)
 	void gravityBallSetBodyRotation(UGB_BodyComponent* pBodyComponent, FQuat rotation);
 	UFUNCTION(BlueprintCallable)
 	FVector gravityBallGetBodyPosition(UGB_BodyComponent* pBodyComponent);
