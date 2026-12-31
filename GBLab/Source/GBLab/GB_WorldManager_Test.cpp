@@ -26,20 +26,19 @@ void AGB_WorldManager_Test::BeginPlay()
 
     // First pin
     GBTransform body1Transform;
-    body1Transform.position = { 0, 0, 10 };
+    body1Transform.position = { 0.65f, 0, 10 };
+    body1Transform.rotation = GBQuaternion::fromAxisAngle({ 1,0,0 }, GB_PI * 0.5f);
 
     // Second pin
     GBTransform body2Transform;
-    body2Transform.position = { 0, 0, 11 };
+    body2Transform.position = { 0, 0, 10.65 };
 
     pbc->pBody->transform = body1Transform;
     pbc1->pBody->transform = body2Transform;
-
-    // Keep the first body stationary for testing
-    pbc->pBody->isKinematic = true;
+    pbc->pBody->velocity = { 2,0,0 }; 
 
     // Shared hinge pivot
-    GBVector3 worldAnchor(0, 0, 10.5f);
+    GBVector3 worldAnchor(0, 0, 10.0f);
 
     // Hinge rotates around X
     GBVector3 worldAxis(1, 0, 0);

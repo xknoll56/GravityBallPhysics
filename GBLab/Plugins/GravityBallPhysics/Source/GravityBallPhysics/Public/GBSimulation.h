@@ -1797,210 +1797,214 @@ struct GBSimulation
 
 			float lambda = -(Cdot_i + bias_i) / k;
 
-			// IMPORTANT: same style as your contact solver (stability)
-			lambda = GBClamp(lambda, -50.0f, 50.0f);
+				// IMPORTANT: same style as your contact solver (stability)
+				lambda = GBClamp(lambda, -50.0f, 50.0f);
 
-			impulse += n * lambda;
-		}
-
-
-
-		// APPLY (identical structure to your contact solver)
-		if (A.isMovable())
-			A.velocity += impulse * A.invMass;
-
-		if (B.isMovable())
-			B.velocity -= impulse * B.invMass;
-
-		const static float twistDamp = 0.99f;
-
-		if (A.isMovable())
-		{
-			GBVector3 aUp = A.transform.up();
-			GBVector3 twistAngularVel = GBDot(A.angularVelocity, aUp) * aUp;
-			GBVector3 rollAngularVel = A.angularVelocity - twistAngularVel;
-			A.angularVelocity = (twistAngularVel*twistDamp + rollAngularVel) + A.invInertia * GBCross(rA, impulse);
-
-		}
-
-		if (B.isMovable())
-		{
-			GBVector3 bUp = B.transform.up();
-			GBVector3 twistAngularVel = GBDot(B.angularVelocity, bUp) * bUp;
-			GBVector3 rollAngularVel = B.angularVelocity - twistAngularVel;
-			B.angularVelocity = (twistAngularVel * twistDamp + rollAngularVel) - B.invInertia * GBCross(rB, impulse);
-		}
+				impulse += n * lambda;
+			}
 
 
-	}
 
-
-	void solveHingeJoint(GBHingeJoint& j, float dt)
-	{
-		GBBody& A = *j.A;
-		GBBody& B = *j.B;
-
-		if (!A.isMovable() && !B.isMovable())
-			return;
-
-		if (dt <= 0.0f)
-			return;
-
-		GBVector3 rA =
-			A.transform.localToWorldPoint(j.localAnchorA) - A.transform.position;
-
-		GBVector3 rB =
-			B.transform.localToWorldPoint(j.localAnchorB) - B.transform.position;
-
-		GBVector3 vA = A.velocity + GBCross(A.angularVelocity, rA);
-		GBVector3 vB = B.velocity + GBCross(B.angularVelocity, rB);
-
-		GBVector3 Cdot = vA - vB;
-
-		// Position error
-		GBVector3 error =
-			(A.transform.position + rA) -
-			(B.transform.position + rB);
-
-		float fullDt = (float)solverIterations * dt;
-
-		float beta = 0.2f - GBLerp(0.0f, 0.06f, 1.0f / (fullDt * 60.0f));
-		beta = GBClamp(beta, 0.01f, 0.3f);
-
-		GBVector3 bias = (error * beta) / dt;
-
-		// ------------------------------------------------
-		// LINEAR CONSTRAINTS
-		// ------------------------------------------------
-
-		const GBVector3 axes[3] =
-		{
-			GBVector3(1, 0, 0),
-			GBVector3(0, 1, 0),
-			GBVector3(0, 0, 1)
-		};
-
-		GBVector3 impulse(0, 0, 0);
-
-		float wA = A.isMovable() ? A.invMass : 0.0f;
-		float wB = B.isMovable() ? B.invMass : 0.0f;
-
-		for (int i = 0; i < 3; i++)
-		{
-			GBVector3 n = axes[i];
-
-			float Cdot_i = GBDot(Cdot, n);
-			float bias_i = GBDot(bias, n);
-
-			GBVector3 rnA = GBCross(rA, n);
-			GBVector3 rnB = GBCross(rB, n);
-
-			float k =
-				wA + wB +
-				GBDot(rnA, A.invInertia * rnA) +
-				GBDot(rnB, B.invInertia * rnB);
-
-			if (k <= 0.0f)
-				continue;
-
-			float lambda = -(Cdot_i + bias_i) / k;
-
-			lambda = GBClamp(lambda, -50.0f, 50.0f);
-
-			impulse += n * lambda;
-		}
-
-		// Apply linear impulse
-		if (A.isMovable())
-			A.velocity += impulse * A.invMass;
-
-		if (B.isMovable())
-			B.velocity -= impulse * B.invMass;
-
-		// Apply angular impulse from anchor constraint
-		if (A.isMovable())
-			A.angularVelocity += A.invInertia * GBCross(rA, impulse);
-
-		if (B.isMovable())
-			B.angularVelocity -= B.invInertia * GBCross(rB, impulse);
-
-
-		// ------------------------------------------------
-		// ANGULAR CONSTRAINTS (HINGE ALIGNMENT)
-		// ------------------------------------------------
-
-		GBVector3 axisA =
-			A.transform.localToWorldDir(j.localAxisA);
-
-		GBVector3 axisB =
-			B.transform.localToWorldDir(j.localAxisB);
-
-		// Average hinge direction
-		GBVector3 axisSum = axisA + axisB;
-
-		if (axisSum.lengthSquared() < 0.000001f)
-			return;
-
-		GBVector3 hingeAxis = axisSum.normalized();
-
-		// Angular alignment error
-		GBVector3 angularError = GBCross(axisB, axisA);
-
-		// Build two perpendicular constraint axes
-		GBVector3 reference = fabs(hingeAxis.x) < 0.9f
-			? GBVector3(1, 0, 0)
-			: GBVector3(0, 1, 0);
-
-		GBVector3 tangent1 =
-			GBCross(hingeAxis, reference).normalized();
-
-		GBVector3 tangent2 =
-			GBCross(hingeAxis, tangent1).normalized();
-
-		const GBVector3 angularAxes[2] =
-		{
-			tangent1,
-			tangent2
-		};
-
-		for (int i = 0; i < 2; i++)
-		{
-			GBVector3 n = angularAxes[i];
-
-			// Relative angular velocity
-			GBVector3 relativeAngularVelocity =
-				A.angularVelocity - B.angularVelocity;
-
-			float CdotAngular =
-				GBDot(relativeAngularVelocity, n);
-
-			// Correct angular alignment error
-			float biasAngular =
-				GBDot(angularError, n) * beta / dt;
-
-			// Effective angular mass
-			float k =
-				GBDot(n, A.invInertia * n) +
-				GBDot(n, B.invInertia * n);
-
-			if (k <= 0.0f)
-				continue;
-
-			float lambda =
-				-(CdotAngular + biasAngular) / k;
-
-			lambda = GBClamp(lambda, -50.0f, 50.0f);
-
-			GBVector3 angularImpulse = n * lambda;
-
-			// Apply angular impulse
+			// APPLY (identical structure to your contact solver)
 			if (A.isMovable())
-				A.angularVelocity += A.invInertia * angularImpulse;
+				A.velocity += impulse * A.invMass;
 
 			if (B.isMovable())
-				B.angularVelocity -= B.invInertia * angularImpulse;
+				B.velocity -= impulse * B.invMass;
+
+			const static float twistDamp = 0.99f;
+
+			if (A.isMovable())
+			{
+				GBVector3 aUp = A.transform.up();
+				GBVector3 twistAngularVel = GBDot(A.angularVelocity, aUp) * aUp;
+				GBVector3 rollAngularVel = A.angularVelocity - twistAngularVel;
+				A.angularVelocity = (twistAngularVel*twistDamp + rollAngularVel) + A.invInertia * GBCross(rA, impulse);
+
+			}
+
+			if (B.isMovable())
+			{
+				GBVector3 bUp = B.transform.up();
+				GBVector3 twistAngularVel = GBDot(B.angularVelocity, bUp) * bUp;
+				GBVector3 rollAngularVel = B.angularVelocity - twistAngularVel;
+				B.angularVelocity = (twistAngularVel * twistDamp + rollAngularVel) - B.invInertia * GBCross(rB, impulse);
+			}
+
+
 		}
-	}
+
+
+		void solveHingeJoint(GBHingeJoint& j, float dt)
+		{
+			GBBody& A = *j.A;
+			GBBody& B = *j.B;
+
+			if (!A.isMovable() && !B.isMovable())
+				return;
+
+			if (dt <= 0.0f)
+				return;
+
+			// ------------------------------------------------
+			// LINEAR CONSTRAINT (BALL JOINT)
+			// ------------------------------------------------
+
+			GBVector3 rA =
+				A.transform.localToWorldPoint(j.localAnchorA)
+				- A.transform.position;
+
+			GBVector3 rB =
+				B.transform.localToWorldPoint(j.localAnchorB)
+				- B.transform.position;
+
+			float fullDt = (float)solverIterations * dt;
+
+			float beta =
+				0.2f - GBLerp(0.0f, 0.06f, 1.0f / (fullDt * 60.0f));
+
+			beta = GBClamp(beta, 0.01f, 0.3f);
+
+			GBVector3 error =
+				(A.transform.position + rA) -
+				(B.transform.position + rB);
+
+			GBVector3 bias = (error * beta) / dt;
+
+			const GBVector3 axes[3] =
+			{
+				GBVector3(1, 0, 0),
+				GBVector3(0, 1, 0),
+				GBVector3(0, 0, 1)
+			};
+
+			float wA = A.isMovable() ? A.invMass : 0.0f;
+			float wB = B.isMovable() ? B.invMass : 0.0f;
+
+			for (int i = 0; i < 3; i++)
+			{
+				GBVector3 n = axes[i];
+
+				GBVector3 vA =
+					A.velocity + GBCross(A.angularVelocity, rA);
+
+				GBVector3 vB =
+					B.velocity + GBCross(B.angularVelocity, rB);
+
+				GBVector3 Cdot = vA - vB;
+
+				float Cdot_i = GBDot(Cdot, n);
+				float bias_i = GBDot(bias, n);
+
+				GBVector3 rnA = GBCross(rA, n);
+				GBVector3 rnB = GBCross(rB, n);
+
+				float k =
+					wA + wB +
+					GBDot(rnA, A.invInertia * rnA) +
+					GBDot(rnB, B.invInertia * rnB);
+
+				if (k <= 0.000001f)
+					continue;
+
+				float lambda = -(Cdot_i + bias_i) / k;
+
+				lambda = GBClamp(lambda, -50.0f, 50.0f);
+
+				GBVector3 impulse = n * lambda;
+
+				if (A.isMovable())
+				{
+					A.velocity += impulse * A.invMass;
+					A.angularVelocity +=
+						A.invInertia * GBCross(rA, impulse);
+				}
+
+				if (B.isMovable())
+				{
+					B.velocity -= impulse * B.invMass;
+					B.angularVelocity -=
+						B.invInertia * GBCross(rB, impulse);
+				}
+			}
+
+			// ------------------------------------------------
+			// ANGULAR CONSTRAINT (HINGE ALIGNMENT)
+			// ------------------------------------------------
+
+			GBVector3 axisA =
+				A.transform.localToWorldDir(j.localAxisA).normalized();
+
+			GBVector3 axisB =
+				B.transform.localToWorldDir(j.localAxisB).normalized();
+
+			GBVector3 axisSum = axisA + axisB;
+
+			if (axisSum.lengthSquared() < 0.000001f)
+				return;
+
+			GBVector3 hingeAxis = axisSum.normalized();
+
+			// Angular alignment error
+			GBVector3 angularError =
+				GBCross(axisB, axisA);
+
+			// Two perpendicular constraint axes
+			GBVector3 reference =
+				fabs(hingeAxis.x) < 0.9f
+				? GBVector3(1, 0, 0)
+				: GBVector3(0, 1, 0);
+
+			GBVector3 tangent1 =
+				GBCross(hingeAxis, reference).normalized();
+
+			GBVector3 tangent2 =
+				GBCross(hingeAxis, tangent1).normalized();
+
+			const GBVector3 angularAxes[2] =
+			{
+				tangent1,
+				tangent2
+			};
+
+			for (int i = 0; i < 2; i++)
+			{
+				GBVector3 n = angularAxes[i];
+
+				// Recalculate relative angular velocity
+				GBVector3 relativeAngularVelocity =
+					A.angularVelocity - B.angularVelocity;
+
+				float CdotAngular =
+					GBDot(relativeAngularVelocity, n);
+
+				float biasAngular =
+					GBDot(angularError, n) * beta / dt;
+
+				float k =
+					GBDot(n, A.invInertia * n) +
+					GBDot(n, B.invInertia * n);
+
+				if (k <= 0.000001f)
+					continue;
+
+				float lambda =
+					-(CdotAngular + biasAngular) / k;
+
+				lambda = GBClamp(lambda, -50.0f, 50.0f);
+
+				GBVector3 angularImpulse = n * lambda;
+
+				if (A.isMovable())
+					A.angularVelocity +=
+					A.invInertia * angularImpulse;
+
+				if (B.isMovable())
+					B.angularVelocity -=
+					B.invInertia * angularImpulse;
+			}
+		}
+
 
 
 
