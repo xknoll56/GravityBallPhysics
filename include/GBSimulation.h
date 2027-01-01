@@ -2385,7 +2385,7 @@ struct GBSimulation
 	std::unordered_map<BodyPair, GBSpringJoint*, BodyPairHash> pairSprings;
 	std::unordered_map<BodyPair, GBBallJoint*, BodyPairHash> pairBalls;
 	std::vector<GBManifold> manifoldStack;
-
+	bool doCapDeltaTime = false;
 
 	int floatingCheck = 0;
 
@@ -2395,7 +2395,7 @@ struct GBSimulation
 	void step(float deltaTime)
 	{
 
-		if (deltaTime > maxDeltaTime)
+		if (doCapDeltaTime && deltaTime > maxDeltaTime)
 			deltaTime = maxDeltaTime;
 		deltaTime = timeScale * deltaTime;
 		float interDeltaTime = deltaTime / (float)solverIterations;
