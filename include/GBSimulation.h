@@ -1145,7 +1145,7 @@ struct GBSimulation
 		gridMap.moveBody(body);
 	}
 
-	int solverIterations = 10;   // 6–12 typical
+	int solverIterations = 12;   // 6–12 typical
 	static constexpr float maxDeltaTime = 1.0f / 30.0f;
 	float timeScale = 1.0f;
 
